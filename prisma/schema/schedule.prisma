@@ -1,0 +1,32 @@
+// Clinic-wide settings, edited by admins only. Single row (id = 1).
+// Times are "HH:mm" in the clinic time zone (Asia/Dhaka).
+model ClinicSettings {
+  id                  Int      @id @default(1)
+  officeStartTime     String   @default("08:00")
+  officeEndTime       String   @default("23:00")
+  // Minutes reserved per patient: serial N is expected at session start + (N - 1) * slotDurationMinutes.
+  slotDurationMinutes Int      @default(20)
+  // How many days ahead patients can book.
+  bookingWindowDays   Int      @default(14)
+  updatedAt           DateTime @updatedAt
+
+  @@map("clinic_settings")
+}
+
+// A doctor's recurring weekly session, e.g. every SATURDAY 18:00-20:00. Repeats every week
+// until the doctor changes it. Times are "HH:mm" (Asia/Dhaka) and must sit inside office hours.
+model DoctorAvailability {
+  id        String  @id @default(uuid(7))
+  doctorId  String
+  doctor    Doctor  @relation(fields: [doctorId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  dayOfWeek Weekday
+  startTime String
+  endTime   String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([doctorId, dayOfWeek, startTime])
+  @@index([doctorId])
+  @@map("doctor_availabilities")
+}
