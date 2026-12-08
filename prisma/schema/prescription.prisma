@@ -1,0 +1,63 @@
+model Prescription {
+  id           String   @id @default(uuid(7))
+  followUpDate DateTime
+  // General advice (diet, rest, ...). Medicines and tests are stored as their own rows.
+  instructions String?  @db.Text
+  pdfUrl       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  appointmentId String      @unique
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  patientId String
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  doctorId String
+  doctor   Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  medicines PrescriptionMedicine[]
+  tests     PrescriptionTest[]
+
+  @@index([appointmentId])
+  @@index([patientId])
+  @@index([doctorId])
+  @@map("prescriptions")
+}
+
+
+model PrescriptionMedicine {
+  id         String     @id @default(uuid(7))
+  // e.g. "Tab. Napa 500 mg"
+  name       String
+  // e.g. "1 tablet", "2 tsp"
+  dosage     String?
+  morning    Boolean    @default(false)
+  noon       Boolean    @default(false)
+  night      Boolean    @default(false)
+  mealTiming MealTiming @default(AFTER_MEAL)
+  // e.g. "7 days", "1 month", "Continue"
+  duration   String?
+  notes      String?
+  sortOrder  Int        @default(0)
+
+  prescriptionId String
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+
+  @@index([prescriptionId])
+  @@map("prescription_medicines")
+}
+
+model PrescriptionTest {
+  id        String  @id @default(uuid(7))
+  // e.g. "CBC", "Lipid profile"
+  name      String
+  notes     String?
+  sortOrder Int     @default(0)
+
+  prescriptionId String
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+
+  @@index([prescriptionId])
+  @@map("prescription_tests")
+}
