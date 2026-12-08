@@ -1,0 +1,40 @@
+/// In-app notifications shown under the bell icon. One row per recipient.
+model Notification {
+  id        String              @id @default(uuid(7))
+  userId    String
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  level     NotificationLevel   @default(INFO)
+  title     String
+  message   String              @db.Text
+  /// Frontend path to open when the notification is clicked.
+  link      String?
+  isRead    Boolean             @default(false)
+  readAt    DateTime?
+  /// Set for notifications that must be sent only once (reminders); duplicates are skipped.
+  dedupeKey String?             @unique
+  createdAt DateTime            @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+enum NotificationType {
+  BOOKING
+  PAYMENT
+  REFUND
+  CANCELLATION
+  VISIT
+  REMINDER
+  PRESCRIPTION
+  REVIEW
+  SYSTEM
+}
+
+enum NotificationLevel {
+  INFO
+  SUCCESS
+  WARNING
+  ERROR
+}
