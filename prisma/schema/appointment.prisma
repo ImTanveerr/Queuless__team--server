@@ -1,0 +1,39 @@
+model Appointment {
+    id             String            @id @default(uuid(7))
+    videoCallingId String   @db.Uuid() @unique
+    status         AppointmentStatus @default(SCHEDULED)
+    paymentStatus  PaymentStatus     @default(UNPAID)
+    createdAt      DateTime          @default(now())
+    updatedAt      DateTime          @updatedAt
+
+    // The doctor's weekly session this visit belongs to (copied at booking time, so later
+    // changes to the doctor's availability don't move existing bookings).
+    sessionStart DateTime
+    sessionEnd   DateTime
+    // When this patient is expected: sessionStart + (serial - 1) * slot length.
+    expectedTime DateTime
+
+    // Serial within the session (1, 2, 3 ...). Cleared when the appointment is cancelled so the
+    // slot can be booked again; tokenCode keeps the original serial for the record.
+    tokenNumber Int?
+    tokenCode   String?
+    // Local visit day (Asia/Dhaka).
+    tokenDate   DateTime? @db.Date
+
+    patientId String
+    patient   Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+    doctorId String
+    doctor   Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+    prescription Prescription?
+    review       Review?
+    payment      Payment?
+
+    @@index([patientId])
+    @@index([doctorId])
+    @@index([sessionStart])
+    @@index([status])
+    @@unique([doctorId, sessionStart, tokenNumber])
+    @@map("appointments")
+}
