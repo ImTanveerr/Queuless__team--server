@@ -1,0 +1,3 @@
+# Prisma pulls in an "effect" version with a known ReDoS bug; force the fixed 3.x release.
+overrides:
+  effect: "^3.22.1"
