@@ -14,7 +14,8 @@ import { AvailabilityService } from "../availability/availability.service";
 import { PaymentService } from "../payment/payment.service";
 import { IBookAppointmentPayload } from "./appointment.interface";
 import { sendAppointmentCancelledEmail, sendAppointmentConfirmationEmail } from "./appointment.notifications";
-import { onAppointmentBooked, onAppointmentCancelled, onBookingFailed, onUnpaidAppointmentsReleased, onVisitStatusChanged } from "../notification/notification.events";
+import { onAppointmentBooked, onAppointmentCancelled, onBookingFailed, onQueueAdvanced, onUnpaidAppointmentsReleased, onVisitStatusChanged } from "../notification/notification.events";
+import { QueueService } from "../queue/queue.service";
 
 /** Looks up patient, doctor and the requested session, and rejects a second booking in the same session. */
 const prepareBooking = async (payload: IBookAppointmentPayload, user: IRequestUser) => {
@@ -271,6 +272,10 @@ const changeAppointmentStatus = async (appointmentId: string, appointmentStatus:
     } else {
         await onVisitStatusChanged(appointmentId, appointmentStatus);
     }
+
+    // Live queue: refresh open waiting-room screens now, and alert patients near the front.
+    QueueService.notifyQueueChanged(appointmentData.doctorId);
+    await onQueueAdvanced(appointmentData.doctorId, appointmentData.sessionStart);
 
     return updated;
 }

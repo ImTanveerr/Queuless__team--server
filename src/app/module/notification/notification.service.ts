@@ -1,4 +1,5 @@
 import status from "http-status";
+import { isTextingEnabled, sendText } from "../../utils/sms";
 import { NotificationLevel, NotificationType, Role, UserStatus } from "../../../generated/prisma/enums";
 import AppError from "../../errorHelpers/AppError";
 import { IRequestUser } from "../../interfaces/requestUser.interface";
@@ -13,6 +14,11 @@ export interface INotificationInput {
     link?: string;
     /** Notifications with the same key are created only once (used by reminders). */
     dedupeKey?: string;
+    /**
+     * Also text this to the user's phone (SMS/WhatsApp, see utils/sms.ts). Sent only if the
+     * notification was actually stored, so a deduplicated reminder is never texted twice.
+     */
+    sms?: { to: string | null | undefined; text: string };
 }
 
 /**
@@ -23,8 +29,31 @@ const notify = async (input: INotificationInput | INotificationInput[]) => {
     const rows = (Array.isArray(input) ? input : [input]).filter((n) => n.userId);
     if (!rows.length) return 0;
     try {
-        const result = await prisma.notification.createMany({ data: rows, skipDuplicates: true });
-        return result.count;
+        // `sms` isn't a column: store everything else.
+        const data = rows.map((row) => {
+            const stored = { ...row };
+            delete stored.sms;
+            return stored;
+        });
+        const texts = rows.filter((row) => row.sms && isTextingEnabled());
+        if (!texts.length) {
+            const result = await prisma.notification.createMany({ data, skipDuplicates: true });
+            return result.count;
+        }
+
+        // Find out which rows were really inserted (duplicates are skipped) before texting.
+        const created = await prisma.notification.createManyAndReturn({
+            data,
+            skipDuplicates: true,
+            select: { dedupeKey: true },
+        });
+        const createdKeys = new Set(created.map((row) => row.dedupeKey));
+        await Promise.allSettled(
+            texts
+                .filter((row) => !row.dedupeKey || createdKeys.has(row.dedupeKey))
+                .map((row) => sendText(row.sms!.to, row.sms!.text)),
+        );
+        return created.length;
     } catch (error) {
         console.error("Couldn't store notification(s):", (error as Error).message);
         return 0;
