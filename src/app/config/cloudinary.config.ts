@@ -133,3 +133,13 @@ export const deleteFileFromCloudinary = async (url : string) => {
 
 
 export const cloudinaryUpload = cloudinary;
+/**
+ * A link that opens a stored file in the browser: PDFs (which this account won't serve publicly)
+ * get a short-lived signed link, images their stored link. Null if the link isn't a Cloudinary file.
+ */
+export const getStoredFileViewUrl = (storedUrl: string) => {
+    const parsed = parseCloudinaryUrl(storedUrl);
+    if (!parsed) return null;
+    const isPdf = parsed.resourceType === "raw" || parsed.format.toLowerCase() === "pdf";
+    return isPdf ? getSignedPdfViewUrl(storedUrl) : storedUrl;
+}

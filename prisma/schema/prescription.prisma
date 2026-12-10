@@ -16,15 +16,15 @@ model Prescription {
   doctorId String
   doctor   Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
-  medicines PrescriptionMedicine[]
-  tests     PrescriptionTest[]
+  medicines         PrescriptionMedicine[]
+  tests             PrescriptionTest[]
+  diagnosticPayment DiagnosticPayment?
 
   @@index([appointmentId])
   @@index([patientId])
   @@index([doctorId])
   @@map("prescriptions")
 }
-
 
 model PrescriptionMedicine {
   id         String     @id @default(uuid(7))
@@ -50,14 +50,27 @@ model PrescriptionMedicine {
 
 model PrescriptionTest {
   id        String  @id @default(uuid(7))
-  // e.g. "CBC", "Lipid profile"
+  // Copied from the catalog when prescribed, e.g. "Complete Blood Count (CBC)"
   name      String
   notes     String?
+  // Catalog price at the time of prescribing (what the patient pays). Null on older free-text tests.
+  price     Float?
   sortOrder Int     @default(0)
+
+  // Lab progress, updated by admins. The report is a PDF or image on Cloudinary.
+  status            DiagnosticTestStatus @default(ORDERED)
+  sampleCollectedAt DateTime?
+  reportUrl         String?
+  reportName        String?
+  reportReadyAt     DateTime?
+
+  diagnosticTestId String?
+  diagnosticTest   DiagnosticTest? @relation(fields: [diagnosticTestId], references: [id], onDelete: SetNull)
 
   prescriptionId String
   prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
 
   @@index([prescriptionId])
+  @@index([diagnosticTestId])
   @@map("prescription_tests")
 }

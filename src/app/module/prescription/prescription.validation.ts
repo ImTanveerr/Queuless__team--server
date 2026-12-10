@@ -15,8 +15,9 @@ const medicineSchema = z.object({
     notes: optionalText(200, "Medicine note"),
 });
 
+// Tests come from the admin's diagnostic catalog: the doctor picks one and may add a note.
 const testSchema = z.object({
-    name: z.string("Test name is required").trim().min(1, "Test name is required").max(120, "Test name is too long"),
+    diagnosticTestId: z.uuid("Pick the test from the list"),
     notes: optionalText(200, "Test note"),
 });
 

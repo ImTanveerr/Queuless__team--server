@@ -29,6 +29,7 @@ enum NotificationType {
   REMINDER
   PRESCRIPTION
   REVIEW
+  DIAGNOSTIC
   SYSTEM
 }
 

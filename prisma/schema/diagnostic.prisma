@@ -1,0 +1,58 @@
+// Lab tests and scans the clinic offers. Admins manage the catalog; doctors pick from it.
+model DiagnosticTest {
+  id          String   @id @default(uuid(7))
+  name        String   @unique
+  // e.g. "Blood", "Urine", "Imaging", "Cardiac"
+  category    String?
+  description String?  @db.Text
+  // e.g. "Fasting 10–12 hours"
+  preparation String?
+  price       Float
+  // Inactive tests stay on old prescriptions but can't be prescribed any more.
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  prescriptionTests PrescriptionTest[]
+
+  @@index([isActive])
+  @@map("diagnostic_tests")
+}
+
+// The patient's payment for all tests on one prescription.
+model DiagnosticPayment {
+  id                 String         @id @default(uuid(7))
+  amount             Float
+  transactionId      String         @unique @db.Uuid
+  status             PaymentStatus  @default(UNPAID)
+  method             PaymentMethod?
+  paidAt             DateTime?
+  // The latest Stripe Checkout session, so an outdated one can be closed.
+  stripeSessionId    String?
+  stripeEventId      String?        @unique
+  paymentGatewayData Json?
+
+  // Refunds (full refunds only). For card payments stripeRefundId is Stripe's refund id.
+  refundedAt         DateTime?
+  refundReason       String?
+  stripeRefundId     String?        @unique
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  prescriptionId String       @unique
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+
+  patientId String
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([status])
+  @@map("diagnostic_payments")
+}
+
+// Where a prescribed test is: ordered by the doctor → sample collected at the lab → report ready.
+enum DiagnosticTestStatus {
+  ORDERED
+  SAMPLE_COLLECTED
+  REPORT_READY
+}

@@ -11,8 +11,9 @@ export interface IPrescriptionMedicineInput {
     notes?: string | null;
 }
 
+/** A test picked from the diagnostic catalog, with the doctor's optional note. */
 export interface IPrescriptionTestInput {
-    name: string;
+    diagnosticTestId: string;
     notes?: string | null;
 }
 

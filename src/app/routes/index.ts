@@ -3,6 +3,7 @@ import { AdminRoutes } from "../module/admin/admin.route";
 import { AppointmentRoutes } from "../module/appointment/appointment.route";
 import { AuthRoutes } from "../module/auth/auth.route";
 import { AvailabilityRoutes } from "../module/availability/availability.route";
+import { DiagnosticRoutes } from "../module/diagnostic/diagnostic.route";
 import { DoctorRoutes } from "../module/doctor/doctor.route";
 import { NotificationRoutes } from "../module/notification/notification.route";
 import { PatientRoutes } from "../module/patient/patient.route";
@@ -24,6 +25,7 @@ router.use("/admins", AdminRoutes)
 router.use("/availability", AvailabilityRoutes)
 router.use("/appointments", AppointmentRoutes)
 router.use("/prescriptions", PrescriptionRoutes)
+router.use("/diagnostics", DiagnosticRoutes)
 router.use("/reviews", ReviewRoutes)
 router.use("/stats", StatsRoutes)
 router.use("/payments", PaymentRoutes)

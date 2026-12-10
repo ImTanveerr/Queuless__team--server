@@ -25,13 +25,28 @@ export const INVOICE_DESIGN = "v2";
 
 export type InvoiceStatus = "PAID" | "UNPAID" | "REFUNDED";
 
+/** One billed line. */
+export interface InvoiceItem {
+    title: string;
+    /** Smaller grey lines under the title. */
+    details?: string;
+    amount: number;
+}
+
 export interface InvoicePdfData {
     invoiceNumber: string;
     issueDate: Date;
     status: InvoiceStatus;
     patient: { id: string; name: string; email: string; phone?: string | null; address?: string | null };
     doctor: { name: string; designation?: string | null; qualification?: string | null; specialties: string[]; workplace?: string | null };
-    appointment: { expectedTime: Date; sessionStart: Date; sessionEnd: Date; tokenNumber?: number | null; tokenCode?: string | null };
+    /** The visit, for consultation invoices. */
+    appointment?: { expectedTime: Date; sessionStart: Date; sessionEnd: Date; tokenNumber?: number | null; tokenCode?: string | null };
+    /** Line items; defaults to the consultation fee for `appointment`. */
+    items?: InvoiceItem[];
+    /** Title above the doctor on the right ("Consultation" by default). */
+    doctorHeading?: string;
+    /** Replaces the default notes. */
+    notes?: string[];
     amount: number;
     transactionId: string;
     method?: "CARD" | "CASH" | null;
@@ -68,10 +83,10 @@ const drawHeader = (doc: PdfDoc, data: InvoicePdfData) => {
         ["Invoice No.", data.invoiceNumber],
         ["Issue date", fmtDate(data.issueDate)],
     ];
-    if (data.status === "UNPAID") facts.push(["Due by", fmtDateTime(data.appointment.expectedTime)]);
+    if (data.status === "UNPAID" && data.appointment) facts.push(["Due by", fmtDateTime(data.appointment.expectedTime)]);
     if (data.paidAt && data.status !== "UNPAID") facts.push(["Paid on", fmtDate(data.paidAt)]);
     if (data.status === "REFUNDED" && data.refundedAt) facts.push(["Refunded on", fmtDate(data.refundedAt)]);
-    if (data.appointment.tokenCode) facts.push(["Token", data.appointment.tokenCode]);
+    if (data.appointment?.tokenCode) facts.push(["Token", data.appointment.tokenCode]);
 
     let y = M + 34;
     const labelX = RIGHT - 230;
@@ -99,7 +114,7 @@ const drawParties = (doc: PdfDoc, data: InvoicePdfData) => {
         .forEach((line) => doc.text(line as string, M, doc.y + 1, { width: colWidth }));
     const leftBottom = doc.y;
 
-    label(doc, "Consultation", rightX, top);
+    label(doc, data.doctorHeading ?? "Consultation", rightX, top);
     doc.font("Helvetica-Bold").fontSize(11).fillColor(C.ink).text(data.doctor.name, rightX, top + 13, { width: colWidth });
     doc.font("Helvetica").fontSize(9).fillColor(C.ink);
     [
@@ -122,7 +137,22 @@ const COLS = {
     amount: { x: M + 424, w: CONTENT_WIDTH - 434 },
 };
 
-const drawItems = (doc: PdfDoc, data: InvoicePdfData) => {
+/** The consultation line for an appointment invoice. */
+const consultationItem = (data: InvoicePdfData): InvoiceItem[] => {
+    const { appointment } = data;
+    if (!appointment) return [];
+    return [{
+        title: "Doctor consultation fee",
+        details: [
+            `${data.doctor.name}${data.doctor.specialties.length ? ` (${data.doctor.specialties.join(", ")})` : ""}`,
+            `Visit: ${fmtDateTime(appointment.expectedTime)}${appointment.tokenNumber ? ` · Serial #${appointment.tokenNumber}` : ""}`,
+            `Session: ${fmtTime(appointment.sessionStart)} – ${fmtTime(appointment.sessionEnd)}`,
+        ].join("\n"),
+        amount: data.amount,
+    }];
+};
+
+const drawItemsHeader = (doc: PdfDoc) => {
     const headerY = doc.y;
     doc.rect(M, headerY, CONTENT_WIDTH, 22).fill(C.brand);
     doc.font("Helvetica-Bold").fontSize(8.5).fillColor("#ffffff");
@@ -132,31 +162,46 @@ const drawItems = (doc: PdfDoc, data: InvoicePdfData) => {
     doc.text("QTY", COLS.qty.x, headY, { width: COLS.qty.w, align: "center" });
     doc.text("UNIT PRICE", COLS.unit.x, headY, { width: COLS.unit.w, align: "right" });
     doc.text("AMOUNT", COLS.amount.x, headY, { width: COLS.amount.w, align: "right" });
+    doc.y = headerY + 22;
+};
 
-    const { appointment } = data;
-    const details = [
-        `${data.doctor.name}${data.doctor.specialties.length ? ` (${data.doctor.specialties.join(", ")})` : ""}`,
-        `Visit: ${fmtDateTime(appointment.expectedTime)}${appointment.tokenNumber ? ` · Serial #${appointment.tokenNumber}` : ""}`,
-        `Session: ${fmtTime(appointment.sessionStart)} – ${fmtTime(appointment.sessionEnd)}`,
-    ].join("\n");
+const drawItems = (doc: PdfDoc, data: InvoicePdfData) => {
+    const items = data.items ?? consultationItem(data);
+    drawItemsHeader(doc);
 
-    const rowY = headerY + 22;
-    doc.font("Helvetica").fontSize(8.5);
-    const rowHeight = 26 + doc.heightOfString(details, { width: COLS.desc.w, lineGap: 1.5 });
-    doc.rect(M, rowY, CONTENT_WIDTH, rowHeight).fill(C.zebra);
+    items.forEach((item, index) => {
+        doc.font("Helvetica").fontSize(8.5);
+        const detailsHeight = item.details ? doc.heightOfString(item.details, { width: COLS.desc.w, lineGap: 1.5 }) + 2 : 0;
+        doc.font("Helvetica-Bold").fontSize(9.5);
+        const titleHeight = doc.heightOfString(item.title, { width: COLS.desc.w });
+        const rowHeight = 18 + titleHeight + detailsHeight;
 
-    const textY = rowY + 9;
-    doc.font("Helvetica").fontSize(9.5).fillColor(C.ink).text("1", COLS.no.x, textY, { width: COLS.no.w });
-    doc.font("Helvetica-Bold").fontSize(9.5).text("Doctor consultation fee", COLS.desc.x, textY, { width: COLS.desc.w });
-    doc.font("Helvetica").fontSize(8.5).fillColor(C.muted).text(details, COLS.desc.x, doc.y + 2, { width: COLS.desc.w, lineGap: 1.5 });
-    doc.font("Helvetica").fontSize(9.5).fillColor(C.ink);
-    doc.text("1", COLS.qty.x, textY, { width: COLS.qty.w, align: "center" });
-    doc.text(fmtMoney(data.amount), COLS.unit.x, textY, { width: COLS.unit.w, align: "right" });
-    doc.font("Helvetica-Bold").text(fmtMoney(data.amount), COLS.amount.x, textY, { width: COLS.amount.w, align: "right" });
+        // Long lists continue on the next page with the column header repeated.
+        if (doc.y + rowHeight > PAGE.height - PAGE.margin - 60) {
+            doc.addPage();
+            doc.y = PAGE.margin;
+            drawItemsHeader(doc);
+        }
 
-    const bottom = rowY + rowHeight;
-    doc.moveTo(M, bottom).lineTo(RIGHT, bottom).lineWidth(0.8).strokeColor(C.line).stroke();
-    doc.y = bottom + 16;
+        const rowY = doc.y;
+        if (index % 2 === 0) doc.rect(M, rowY, CONTENT_WIDTH, rowHeight).fill(C.zebra);
+
+        const textY = rowY + 9;
+        doc.font("Helvetica").fontSize(9.5).fillColor(C.ink).text(String(index + 1), COLS.no.x, textY, { width: COLS.no.w });
+        doc.font("Helvetica-Bold").fontSize(9.5).fillColor(C.ink).text(item.title, COLS.desc.x, textY, { width: COLS.desc.w });
+        if (item.details) {
+            doc.font("Helvetica").fontSize(8.5).fillColor(C.muted).text(item.details, COLS.desc.x, doc.y + 2, { width: COLS.desc.w, lineGap: 1.5 });
+        }
+        doc.font("Helvetica").fontSize(9.5).fillColor(C.ink);
+        doc.text("1", COLS.qty.x, textY, { width: COLS.qty.w, align: "center" });
+        doc.text(fmtMoney(item.amount), COLS.unit.x, textY, { width: COLS.unit.w, align: "right" });
+        doc.font("Helvetica-Bold").text(fmtMoney(item.amount), COLS.amount.x, textY, { width: COLS.amount.w, align: "right" });
+
+        doc.y = rowY + rowHeight;
+    });
+
+    doc.moveTo(M, doc.y).lineTo(RIGHT, doc.y).lineWidth(0.8).strokeColor(C.line).stroke();
+    doc.y += 16;
 };
 
 const drawTotalsAndPayment = (doc: PdfDoc, data: InvoicePdfData) => {
@@ -223,8 +268,8 @@ const drawTotalsAndPayment = (doc: PdfDoc, data: InvoicePdfData) => {
 };
 
 const drawNotes = (doc: PdfDoc, data: InvoicePdfData) => {
-    const notes: string[] =
-        data.status === "UNPAID"
+    const notes: string[] = data.notes ??
+        (data.status === "UNPAID" && data.appointment
             ? [
                 `Please pay before your appointment on ${fmtDateTime(data.appointment.expectedTime)}, online from your ${clinicInfo.name} dashboard or at the clinic counter.`,
                 "Appointments still unpaid when the appointment time passes are cancelled automatically.",
@@ -240,7 +285,7 @@ const drawNotes = (doc: PdfDoc, data: InvoicePdfData) => {
                     data.method === "CASH"
                         ? "The refund was paid back in cash at the clinic."
                         : "Card refunds usually appear on your statement within 5–10 business days.",
-                ];
+                ]);
 
     ensureSpace(doc, 90);
     const top = doc.y;
@@ -266,7 +311,7 @@ export const generateInvoicePdf = (data: InvoicePdfData): Promise<Buffer> =>
     renderPdf(
         {
             title: `Invoice ${data.invoiceNumber}`,
-            subject: `Consultation with ${data.doctor.name}`,
+            subject: data.appointment ? `Consultation with ${data.doctor.name}` : `Services prescribed by ${data.doctor.name}`,
             footer: `${clinicInfo.name} · Invoice ${data.invoiceNumber} · Computer-generated invoice; no signature required.`,
         },
         (doc) => {
