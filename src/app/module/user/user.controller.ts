@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import status from "http-status";
+import { IRequestUser } from "../../interfaces/requestUser.interface";
 import { catchAsync } from "../../shared/catchAsync";
 import { sendResponse } from "../../shared/sendResponse";
 import { UserService } from "./user.service";
@@ -23,7 +24,7 @@ const createAdmin = catchAsync(
     async (req: Request, res: Response) => {
         const payload = req.body;
 
-        const result = await UserService.createAdmin(payload);
+        const result = await UserService.createAdmin(payload, req.user as IRequestUser);
 
         sendResponse(res, {
             httpStatusCode: status.CREATED,
