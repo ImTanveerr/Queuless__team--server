@@ -54,7 +54,7 @@ const loadAppointment = (appointmentId: string) =>
             tokenNumber: true,
             tokenCode: true,
             expectedTime: true,
-            patient: { select: { userId: true, name: true } },
+            patient: { select: { userId: true, name: true, contactNumber: true } },
             doctor: { select: { userId: true, name: true, appointmentFee: true } },
             payment: { select: { amount: true, paymentGatewayData: true } },
         },
@@ -325,6 +325,10 @@ export const onVisitStatusChanged = (appointmentId: string, newStatus: Appointme
                       title: `It's your turn — ${serialLabel(a)}`,
                       message: `${dr(a.doctor.name)} is ready to see you now. Please go in.`,
                       link: LINKS.patientAppointments,
+                      sms: {
+                          to: a.patient.contactNumber,
+                          text: `It's your turn (${serialLabel(a)}). ${dr(a.doctor.name)} is ready to see you now.`,
+                      },
                   }
                 : {
                       userId: a.patient.userId,
@@ -334,6 +338,47 @@ export const onVisitStatusChanged = (appointmentId: string, newStatus: Appointme
                       message: `Thanks for visiting ${dr(a.doctor.name)}. Your prescription will appear here when it's ready — you can also rate your visit.`,
                       link: LINKS.patientAppointments,
                   },
+        );
+    });
+
+/** Patients with this many people (or fewer) ahead of them get one "almost your turn" alert. */
+const QUEUE_ALERT_AHEAD = 2;
+
+/**
+ * The doctor called or finished a patient: tell those now near the front of that session's queue
+ * ("2 patients ahead of you"), in the app and by text. Each appointment is alerted once.
+ */
+export const onQueueAdvanced = (doctorId: string, sessionStart: Date) =>
+    safely("queue advanced", async () => {
+        const waiting = await prisma.appointment.findMany({
+            where: { doctorId, sessionStart, status: AppointmentStatus.SCHEDULED, tokenNumber: { not: null } },
+            orderBy: { tokenNumber: "asc" },
+            take: QUEUE_ALERT_AHEAD + 1,
+            select: {
+                id: true,
+                tokenNumber: true,
+                patient: { select: { userId: true, contactNumber: true } },
+                doctor: { select: { name: true } },
+            },
+        });
+
+        await NotificationService.notify(
+            waiting.map((a, ahead) => {
+                const position = ahead === 0 ? "You're next" : `${ahead} patient${ahead === 1 ? "" : "s"} ahead of you`;
+                return {
+                    userId: a.patient.userId,
+                    type: NotificationType.REMINDER,
+                    level: NotificationLevel.WARNING,
+                    title: `${position} — serial #${a.tokenNumber}`,
+                    message: `${dr(a.doctor.name)}'s queue is moving. Please be at the chamber so you don't miss your turn.`,
+                    link: LINKS.patientAppointments,
+                    dedupeKey: `queue-near:${a.id}`,
+                    sms: {
+                        to: a.patient.contactNumber,
+                        text: `${position} (serial #${a.tokenNumber}) with ${dr(a.doctor.name)}. Please be at the chamber.`,
+                    },
+                };
+            }),
         );
     });
 
@@ -404,7 +449,7 @@ export const sendDueReminders = async () => {
             sessionStart: true,
             createdAt: true,
             paymentStatus: true,
-            patient: { select: { userId: true } },
+            patient: { select: { userId: true, contactNumber: true } },
             doctor: { select: { id: true, userId: true, name: true } },
         },
     });
@@ -425,6 +470,10 @@ export const sendDueReminders = async () => {
                 message: `You're expected at ${timeOnly(a.expectedTime)} with ${dr(a.doctor.name)}. Please head to the chamber now.${unpaidNote}`,
                 link: LINKS.patientAppointments,
                 dedupeKey: `reminder-soon:${a.id}`,
+                sms: {
+                    to: a.patient.contactNumber,
+                    text: `Serial #${a.tokenNumber} with ${dr(a.doctor.name)} is expected at ${timeOnly(a.expectedTime)}. Please head to the chamber now.${unpaidNote}`,
+                },
             });
         } else if (a.createdAt <= twoHoursAgo) {
             rows.push({
@@ -435,6 +484,10 @@ export const sendDueReminders = async () => {
                 message: `You're expected around ${timeOnly(a.expectedTime)} with ${dr(a.doctor.name)}. Arrive about 10 minutes early.${unpaidNote}`,
                 link: LINKS.patientAppointments,
                 dedupeKey: `reminder-today:${a.id}`,
+                sms: {
+                    to: a.patient.contactNumber,
+                    text: `Visit today: serial #${a.tokenNumber} with ${dr(a.doctor.name)}, expected around ${timeOnly(a.expectedTime)}. Arrive 10 minutes early.${unpaidNote}`,
+                },
             });
         }
 

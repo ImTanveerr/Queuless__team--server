@@ -42,6 +42,7 @@ The project has two apps that run side by side:
 
 - **Serial-number booking.** Doctors publish weekly sessions, patients get a numbered token, and the expected time is estimated from the serial.
 - **Payments.** Stripe Checkout, either pay-now or pay-later. Admins can record cash payments, sync with Stripe and issue refunds.
+- **Live queue.** Each doctor has a public waiting-room screen with the serial being seen and who's next, updated live (Server-Sent Events). Patients see "now serving · 2 ahead of you" on today's appointments, and get an "almost your turn" alert in the app and, if texting is set up, by SMS or WhatsApp.
 - **Diagnostic tests.** Admins keep a catalog of lab tests and scans with prices. Doctors search or browse it when prescribing. Patients see each test's price and the total, and pay through Stripe Checkout. A test's price is saved when it's prescribed. Paid tests can't be changed, and if the doctor edits unpaid tests, the total updates.
 - **PDF documents.** Invoices (paid, unpaid or refunded stamp, amount in words) and prescriptions (dosing chart, allergy alert) are generated with PDFKit. They're stored on Cloudinary and opened in the browser through short-lived signed links.
 - **Emails.** Welcome email with a temporary password for staff accounts, verification and password-reset codes, booking confirmation, cancellation, invoice, prescription and refund.
@@ -205,6 +206,9 @@ The server refuses to start if any **required** variable is missing.
 | `CLINIC_PHONE` |  | Printed on PDFs when set |
 | `CLINIC_ADDRESS` |  | Printed on PDFs when set |
 | `CLINIC_WEBSITE` |  | Printed on PDFs. Defaults to `FRONTEND_URL`'s host, and is hidden for `localhost`. |
+| `SMS_PROVIDER` |  | Text messages for reminders and queue alerts: `off` (default), `log` (print them to the console instead of sending) or `twilio` |
+| `SMS_CHANNEL` |  | `sms` (default) or `whatsapp` |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` |  | Needed for `SMS_PROVIDER=twilio`. `TWILIO_FROM` is the sending number in `+E.164` form (for WhatsApp, the WhatsApp-enabled sender, without `whatsapp:`). WhatsApp messages outside a 24-hour customer window need Twilio-approved templates. |
 
 ### Frontend `.env.local`
 
@@ -318,6 +322,7 @@ All endpoints are under `http://localhost:5000/api/v1`. A Postman collection is 
 | `/availability` | Doctors' weekly sessions |
 | `/appointments` | Booking, queue, status changes, cancellation |
 | `/prescriptions` | Create, edit, list and open prescription PDFs |
+| `/queue` | Public live queue of a doctor for today (`GET /queue/:doctorId`) and its Server-Sent Events stream (`/queue/:doctorId/stream`). Serial numbers only. |
 | `/diagnostics` | Test catalog (admin CRUD; doctors and patients read), patients' tests and Stripe checkout, admin test orders |
 | `/payments` | Checkout, invoices, admin payment actions |
 | `/reviews` | Doctor reviews |
@@ -338,7 +343,7 @@ These run inside the API process (node-cron):
 | Schedule | Job |
 | --- | --- |
 | Every 25 min | Cancel unpaid appointments: pay-now checkouts abandoned for 30+ minutes, and any unpaid appointment whose time has passed |
-| Every 5 min | Send serial reminders to patients and "session starts soon" reminders to doctors |
+| Every 5 min | Send serial reminders to patients (in the app, and by text when `SMS_PROVIDER` is set) and "session starts soon" reminders to doctors |
 | Daily 03:30 | Delete read notifications older than 90 days |
 
 ---
