@@ -24,6 +24,21 @@ export const auth = betterAuth({
         requireEmailVerification: true,
     },
 
+    // Better Auth's own endpoints (/api/auth/*) can be called directly, bypassing the API's
+    // limiter, so they get the same brute-force limits. The app's internal auth.api calls aren't limited.
+    rateLimit: {
+        enabled: true,
+        window: 60,
+        max: 100,
+        customRules: {
+            "/sign-in/email": { window: 15 * 60, max: 10 },
+            "/sign-up/email": { window: 60 * 60, max: 5 },
+            "/email-otp/*": { window: 15 * 60, max: 5 },
+            "/forget-password/*": { window: 15 * 60, max: 5 },
+            "/reset-password/*": { window: 15 * 60, max: 5 },
+        },
+    },
+
     socialProviders:{
         google:{
             clientId: envVars.GOOGLE_CLIENT_ID,
