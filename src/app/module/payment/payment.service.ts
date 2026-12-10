@@ -13,6 +13,7 @@ import { fmtDate } from "../../utils/pdfDocument";
 import { sendEmail } from "../../utils/email";
 import { onPaidAfterCancellation, onPaymentFailed, onPaymentSucceeded } from "../notification/notification.events";
 import { sendAppointmentConfirmationEmail } from "../appointment/appointment.notifications";
+import { DiagnosticService } from "../diagnostic/diagnostic.service";
 import { buildInvoicePdf, INVOICE_DESIGN } from "./payment.utils";
 
 
@@ -186,13 +187,23 @@ const handlerStripeWebhookEvent = async (event : Stripe.Event) =>{
         }
     })
 
-    if(existingPayment){
+    const existingDiagnosticPayment = existingPayment ? null : await prisma.diagnosticPayment.findFirst({
+        where: { stripeEventId: event.id },
+        select: { id: true },
+    })
+
+    if(existingPayment || existingDiagnosticPayment){
         console.log(`Event ${event.id} already processed. Skipping`);
         return {message : `Event ${event.id} already processed. Skipping`}
     }
 
     switch(event.type){
         case "checkout.session.completed": {
+            // Diagnostic test payments carry their own metadata; everything else is an appointment.
+            if (event.data.object.metadata?.kind === "DIAGNOSTIC") {
+                await DiagnosticService.fulfillCheckout(event.data.object, event.id);
+                break;
+            }
             await fulfillCheckoutSession(event.data.object, event.id);
             break;
         }

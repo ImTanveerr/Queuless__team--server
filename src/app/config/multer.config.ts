@@ -70,3 +70,16 @@ export const patientFilesUpload = multer({
         }
     },
 });
+
+/** Lab reports for prescribed tests: one PDF or image, 10 MB at most. */
+export const labReportUpload = multer({
+    storage,
+    limits: { fileSize: MEDICAL_REPORT_MAX_BYTES, files: 1 },
+    fileFilter: (_req, file, callback) => {
+        if (MEDICAL_REPORT_TYPES.includes(file.mimetype)) {
+            callback(null, true);
+        } else {
+            callback(new multer.MulterError("LIMIT_UNEXPECTED_FILE", file.fieldname));
+        }
+    },
+});

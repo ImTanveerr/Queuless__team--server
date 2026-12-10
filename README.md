@@ -33,15 +33,16 @@ The project has two apps that run side by side:
 
 | Role | What they can do |
 | --- | --- |
-| **Patient** | Register (email + OTP, or Google), book appointments, pay online (Stripe) or at the clinic, track their serial, view prescriptions and invoices, keep health records and medical reports, review doctors. |
-| **Doctor** | Set weekly availability, see the live patient queue, write prescriptions (medicines with morning/noon/night dosing and before/after-meal timing, tests, advice, follow-up), read patients' health records and reports. |
-| **Admin** | Manage doctors, admins, specialties, schedules, appointments, patients, prescriptions and reviews. Monitor payments: Stripe sync, record cash, refund, resend invoice. |
+| **Patient** | Register (email + OTP, or Google), book appointments, pay online (Stripe) or at the clinic, track their serial, view prescriptions and invoices, see prescribed diagnostic tests with prices and pay for them online, keep health records and medical reports, review doctors. |
+| **Doctor** | Set weekly availability, see the live patient queue, write prescriptions (medicines with morning/noon/night dosing and before/after-meal timing, tests picked from the clinic's test catalog, advice, follow-up), read patients' health records and reports. |
+| **Admin** | Manage doctors, admins, specialties, schedules, appointments, patients, prescriptions and reviews. Manage the diagnostic test catalog (names, prices, preparation) and see test orders. Monitor payments: Stripe sync, record cash, refund, resend invoice. |
 | **Super admin** | Top-level administrator with full access. One is created automatically on first start from `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD`. |
 
 ### Highlights
 
 - **Serial-number booking.** Doctors publish weekly sessions, patients get a numbered token, and the expected time is estimated from the serial.
 - **Payments.** Stripe Checkout, either pay-now or pay-later. Admins can record cash payments, sync with Stripe and issue refunds.
+- **Diagnostic tests.** Admins keep a catalog of lab tests and scans with prices. Doctors search or browse it when prescribing. Patients see each test's price and the total, and pay through Stripe Checkout. A test's price is saved when it's prescribed. Paid tests can't be changed, and if the doctor edits unpaid tests, the total updates.
 - **PDF documents.** Invoices (paid, unpaid or refunded stamp, amount in words) and prescriptions (dosing chart, allergy alert) are generated with PDFKit. They're stored on Cloudinary and opened in the browser through short-lived signed links.
 - **Emails.** Welcome email with a temporary password for staff accounts, verification and password-reset codes, booking confirmation, cancellation, invoice, prescription and refund.
 - **Notifications.** In-app notifications plus reminders, e.g. "your serial is coming up" and "your session starts soon".
@@ -230,7 +231,8 @@ The server refuses to start if any **required** variable is missing.
 4. **The doctor sets weekly availability:** Doctor dashboard → My schedules (days, session times, number of patients).
 5. **Register a patient** at `/register` (or sign in with Google). Confirm the email with the 6-digit code.
 6. **Book:** Patient dashboard → Book appointment. Choose a doctor and session, then pay now (Stripe test card `4242 4242 4242 4242`, any future date and CVC) or pay later.
-7. **Consult:** the doctor opens Patient queue, calls the next serial and writes a prescription. The patient gets it by email and under My prescriptions.
+7. **Add diagnostic tests:** Admin dashboard → Diagnostic Tests → Add test (name, price, preparation).
+8. **Consult:** the doctor opens Patient queue, calls the next serial and writes a prescription, picking tests from the catalog. The patient gets it by email and under My prescriptions. The tests and their total appear under **Diagnostic Tests**, where the patient can pay with Stripe (test card `4242 4242 4242 4242`).
 
 ---
 
@@ -283,7 +285,7 @@ src/
   generated/prisma/       # generated Prisma client (don't edit)
 ```
 
-Modules: `auth`, `user`, `admin`, `doctor`, `patient`, `specialty`, `availability`, `appointment`, `prescription`, `payment`, `review`, `notification`, `stats`.
+Modules: `auth`, `user`, `admin`, `doctor`, `patient`, `specialty`, `availability`, `appointment`, `prescription`, `diagnostic`, `payment`, `review`, `notification`, `stats`.
 
 ### Frontend
 
@@ -316,6 +318,7 @@ All endpoints are under `http://localhost:5000/api/v1`. A Postman collection is 
 | `/availability` | Doctors' weekly sessions |
 | `/appointments` | Booking, queue, status changes, cancellation |
 | `/prescriptions` | Create, edit, list and open prescription PDFs |
+| `/diagnostics` | Test catalog (admin CRUD; doctors and patients read), patients' tests and Stripe checkout, admin test orders |
 | `/payments` | Checkout, invoices, admin payment actions |
 | `/reviews` | Doctor reviews |
 | `/notifications` | In-app notifications |

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import status from "http-status";
 import { Role } from "../../../generated/prisma/enums";
 import { deleteFileFromCloudinary, getSignedPdfViewUrl, parseCloudinaryUrl, uploadPdfToCloudinary } from "../../config/cloudinary.config";
@@ -11,7 +10,8 @@ import { sendEmail } from "../../utils/email";
 import { fmtDate } from "../../utils/pdfDocument";
 import { onPrescriptionIssued } from "../notification/notification.events";
 import { ICreatePrescriptionPayload } from "./prescription.interface";
-import { IPrescriptionMedicineInput, IPrescriptionTestInput } from "./prescription.interface";
+import { IPrescriptionMedicineInput, IUpdatePrescriptionPayload } from "./prescription.interface";
+import { DiagnosticService } from "../diagnostic/diagnostic.service";
 import { buildPrescriptionPdf, PRESCRIPTION_DESIGN, prescriptionSummaryText } from "./prescription.utils";
 
 const medicineRow = (medicine: IPrescriptionMedicineInput, index: number) => ({
@@ -23,12 +23,6 @@ const medicineRow = (medicine: IPrescriptionMedicineInput, index: number) => ({
     mealTiming: medicine.mealTiming,
     duration: medicine.duration ?? null,
     notes: medicine.notes ?? null,
-    sortOrder: index,
-});
-
-const testRow = (test: IPrescriptionTestInput, index: number) => ({
-    name: test.name,
-    notes: test.notes ?? null,
     sortOrder: index,
 });
 
@@ -75,6 +69,8 @@ const givePrescription = async (user : IRequestUser, payload : ICreatePrescripti
 
     const followUpDate = new Date(payload.followUpDate);
 
+    // Tests come from the catalog: copy in each test's name and current price.
+    const tests = await DiagnosticService.resolvePrescribedTests(payload.tests);
    
 
    const result = await prisma.$transaction(async (tx) => {
@@ -86,9 +82,12 @@ const givePrescription = async (user : IRequestUser, payload : ICreatePrescripti
                doctorId: appointmentData.doctorId,
                patientId: appointmentData.patientId,
                medicines: { create: payload.medicines.map(medicineRow) },
-               tests: { create: payload.tests.map(testRow) },
+               tests: { create: DiagnosticService.prescribedTestRows(tests) },
            }
        });
+
+       // The patient pays for the tests from their Diagnostic tests page.
+       await DiagnosticService.syncTestPayment(tx, result.id);
 
        const pdfBuffer = await buildPrescriptionPdf(result.id, { db: tx });
 
@@ -129,7 +128,7 @@ const givePrescription = async (user : IRequestUser, payload : ICreatePrescripti
                     appointmentDate: formatLocalDateTime(appointmentData.expectedTime),
                     issuedDate: fmtDate(new Date()),
                     prescriptionId: result.updatedPrescription.id,
-                    instructions: prescriptionSummaryText({ medicines: payload.medicines, tests: payload.tests, advice: payload.instructions }),
+                    instructions: prescriptionSummaryText({ medicines: payload.medicines, tests, advice: payload.instructions }),
                     followUpDate: fmtDate(followUpDate),
                     // Cloudinary blocks direct PDF links on this account, so link to the app's viewer.
                     pdfUrl: `${envVars.FRONTEND_URL}/api/prescriptions/${result.updatedPrescription.id}`
@@ -214,7 +213,7 @@ const getAllPrescriptions = async () => {
     return result;
 };
 
-const updatePrescription = async (user: IRequestUser, prescriptionId: string, payload: any) => {
+const updatePrescription = async (user: IRequestUser, prescriptionId: string, payload: IUpdatePrescriptionPayload) => {
     // Verify user exists
     const isUserExists = await prisma.user.findUnique({
         where: {
@@ -234,7 +233,9 @@ const updatePrescription = async (user: IRequestUser, prescriptionId: string, pa
         include: {
             doctor: true,
             patient: true,
-            appointment: true
+            appointment: true,
+            tests: true,
+            diagnosticPayment: { select: { status: true } },
         }
     });
 
@@ -243,19 +244,40 @@ const updatePrescription = async (user: IRequestUser, prescriptionId: string, pa
         throw new AppError(status.BAD_REQUEST, "This is not your prescription!")
     }
 
+    let testRows: ReturnType<typeof DiagnosticService.diffTestRows>["nested"] | undefined;
+    let orphanedReports: string[] = [];
+    if (payload.tests) {
+        const keptIds = prescriptionData.tests.map((t) => t.diagnosticTestId).filter((id): id is string => !!id);
+        const tests = await DiagnosticService.resolvePrescribedTests(payload.tests, keptIds);
+
+        if (prescriptionData.diagnosticPayment && prescriptionData.diagnosticPayment.status !== "UNPAID") {
+            // Paid tests can't be swapped, and keep the price the patient paid (notes may still change).
+            if (!DiagnosticService.sameTests(prescriptionData.tests, tests)) {
+                throw new AppError(status.BAD_REQUEST, "The patient has already paid for these tests, so the test list can't be changed. You can still edit the notes.");
+            }
+            const paidPrice = new Map(prescriptionData.tests.map((t) => [t.diagnosticTestId, t.price]));
+            for (const test of tests) test.price = paidPrice.get(test.diagnosticTestId) ?? test.price;
+        }
+        // Tests that stay are updated in place, keeping their lab progress and report.
+        ({ nested: testRows, orphanedReports } = DiagnosticService.diffTestRows(DiagnosticService.prescribedTestRows(tests), prescriptionData.tests));
+    }
+
     const followUpDate = payload.followUpDate ? new Date(payload.followUpDate) : prescriptionData.followUpDate;
 
     // Save the changes, rebuild the PDF from what was saved, and store it, all or nothing.
-    const { result, pdfBuffer } = await prisma.$transaction(async (tx) => {
+    const { result, pdfBuffer, staleCheckout } = await prisma.$transaction(async (tx) => {
         await tx.prescription.update({
             where: { id: prescriptionId },
             data: {
                 followUpDate,
                 ...(payload.instructions !== undefined ? { instructions: payload.instructions } : {}),
                 ...(payload.medicines ? { medicines: { deleteMany: {}, create: payload.medicines.map(medicineRow) } } : {}),
-                ...(payload.tests ? { tests: { deleteMany: {}, create: payload.tests.map(testRow) } } : {}),
+                ...(testRows ? { tests: testRows } : {}),
             },
         });
+
+        // Unpaid test totals follow the new list (a paid payment is never changed).
+        const staleCheckout = testRows ? await DiagnosticService.syncTestPayment(tx, prescriptionId) : null;
 
         const remaining = await tx.prescription.findUniqueOrThrow({
             where: { id: prescriptionId },
@@ -279,8 +301,16 @@ const updatePrescription = async (user: IRequestUser, prescriptionId: string, pa
                 tests: { orderBy: { sortOrder: "asc" } },
             },
         });
-        return { result, pdfBuffer };
+        return { result, pdfBuffer, staleCheckout };
     }, { maxWait: 15000, timeout: 20000 });
+
+    // The total changed while the patient had a checkout open: close it so they pay the new amount.
+    await DiagnosticService.expireCheckout(staleCheckout);
+
+    // Reports of tests the doctor removed.
+    for (const reportUrl of orphanedReports) {
+        await deleteFileFromCloudinary(reportUrl).catch(() => undefined);
+    }
 
     // The old PDF is no longer referenced.
     if (prescriptionData.pdfUrl && prescriptionData.pdfUrl !== result.pdfUrl) {
